@@ -1,0 +1,131 @@
+This Month's Schedules
+
+SELECT COUNT(*) as count FROM schedules 
+WHERE strftime('%Y-%m', schedule_date) = strftime('%Y-%m', 'now')
+
+Last System Activity
+
+SELECT MAX(created_at) as last_activity FROM (
+    SELECT created_at FROM users
+    UNION ALL
+    SELECT created_at FROM schedules
+    UNION ALL
+    SELECT created_at FROM branches
+    UNION ALL
+    SELECT created_at FROM rooms
+
+
+Total Teaching Hours (Dynamic Period)
+
+SELECT SUM((JULIANDAY(end_time) - JULIANDAY(start_time)) * 24) as total_hours
+FROM schedules WHERE schedule_date >= DATE('now', '-{period} days')
+
+Average Schedules Per Teacher
+
+SELECT AVG(schedule_count) as avg_schedules FROM (
+    SELECT teacher_id, COUNT(*) as schedule_count
+    FROM schedules WHERE schedule_date >= DATE('now', '-{period} days')
+    GROUP BY teacher_id
+)
+
+Most Active Teachers
+
+SELECT u.full_name, COUNT(s.id) as schedule_count,
+       SUM((JULIANDAY(s.end_time) - JULIANDAY(s.start_time)) * 24) as total_hours
+FROM schedules s
+JOIN users u ON s.teacher_id = u.id
+WHERE schedule_date >= DATE('now', '-{period} days')
+GROUP BY s.teacher_id, u.full_name
+ORDER BY schedule_count DESC
+LIMIT 5
+
+Peak Usage Days
+
+SELECT strftime('%w', schedule_date) as day_of_week, COUNT(*) as schedule_count
+FROM schedules WHERE schedule_date >= DATE('now', '-{period} days')
+GROUP BY strftime('%w', schedule_date)
+ORDER BY schedule_count DESC
+
+Room Utilization Data
+
+SELECT r.id, r.room_name, b.branch_name,
+       COUNT(s.id) as schedule_count,
+       COALESCE(SUM((JULIANDAY(s.end_time) - JULIANDAY(s.start_time)) * 24), 0) as used_hours,
+       COALESCE((SUM((JULIANDAY(s.end_time) - JULIANDAY(s.start_time)) * 24) / (30 * 15)) * 100, 0) as utilization_percentage
+FROM rooms r
+JOIN branches b ON r.branch_id = b.id
+LEFT JOIN schedules s ON r.id = s.room_id 
+    AND s.schedule_date >= DATE('now', '-30 days')
+WHERE r.status = 'active'
+GROUP BY r.id, r.room_name, b.branch_name
+ORDER BY utilization_percentage DESC
+
+
+Branch Utilization Summary
+
+SELECT b.branch_name,
+       COUNT(DISTINCT r.id) as total_rooms,
+       COALESCE(AVG(room_util.utilization_percentage), 0) as avg_utilization
+FROM branches b
+JOIN rooms r ON b.id = r.branch_id
+LEFT JOIN (
+    SELECT r2.id,
+           COALESCE((SUM((JULIANDAY(s2.end_time) - JULIANDAY(s2.start_time)) * 24) / (30 * 15)) * 100, 0) as utilization_percentage
+    FROM rooms r2
+    LEFT JOIN schedules s2 ON r2.id = s2.room_id 
+        AND s2.schedule_date >= DATE('now', '-30 days')
+    GROUP BY r2.id
+) room_util ON r.id = room_util.id
+WHERE b.status = 'active' AND r.status = 'active'
+GROUP BY b.id, b.branch_name
+ORDER BY avg_utilization DESC
+
+
+Teacher Activity
+
+SELECT u.id, u.full_name, u.status,
+       COUNT(s.id) as total_schedules,
+       SUM((JULIANDAY(s.end_time) - JULIANDAY(s.start_time)) * 24) as total_hours,
+       COUNT(DISTINCT s.room_id) as rooms_used,
+       MAX(s.schedule_date) as last_schedule_date
+FROM users u
+LEFT JOIN schedules s ON u.id = s.teacher_id
+WHERE u.role = 'teacher'
+GROUP BY u.id, u.full_name, u.status
+ORDER BY total_schedules DESC
+
+Overlapping Schedules Detection
+
+SELECT s1.id as schedule1_id, s1.schedule_date, s1.start_time as start1, s1.end_time as end1,
+       s2.id as schedule2_id, s2.start_time as start2, s2.end_time as end2,
+       u1.full_name as teacher1, u2.full_name as teacher2,
+       r.room_name, b.branch_name
+FROM schedules s1
+JOIN schedules s2 ON s1.room_id = s2.room_id AND s1.schedule_date = s2.schedule_date AND s1.id < s2.id
+JOIN users u1 ON s1.teacher_id = u1.id
+JOIN users u2 ON s2.teacher_id = u2.id
+JOIN rooms r ON s1.room_id = r.id
+JOIN branches b ON r.branch_id = b.id
+WHERE ((s1.start_time < s2.end_time AND s1.end_time > s2.start_time))
+AND s1.schedule_date >= DATE('now')
+ORDER BY s1.schedule_date, s1.start_time
+LIMIT 20
+
+Back-to-Back Room Conflicts
+
+SELECT s1.schedule_date, s1.end_time, s2.start_time,
+       u.full_name as teacher_name,
+       r1.room_name as room1, r2.room_name as room2,
+       b1.branch_name as branch1, b2.branch_name as branch2
+FROM schedules s1
+JOIN schedules s2 ON s1.teacher_id = s2.teacher_id AND s1.schedule_date = s2.schedule_date
+JOIN users u ON s1.teacher_id = u.id
+JOIN rooms r1 ON s1.room_id = r1.id
+JOIN rooms r2 ON s2.room_id = r2.id
+JOIN branches b1 ON r1.branch_id = b1.id
+JOIN branches b2 ON r2.branch_id = b2.id
+WHERE s1.end_time = s2.start_time
+AND s1.room_id != s2.room_id
+AND s1.schedule_date >= DATE('now')
+ORDER BY s1.schedule_date, s1.start_time
+LIMIT 20

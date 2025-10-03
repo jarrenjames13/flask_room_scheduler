@@ -1,0 +1,19 @@
+{
+  "name": "nv-room",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "npx postcss ./website/static/css/tailwind.css -o ./website/static/css/main.css --watch",
+    "build": "npx postcss ./website/static/css/tailwind.css -o ./website/static/css/main.css --env production"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.6",
+    "postcss-cli": "^11.0.1",
+    "tailwindcss": "^3.4.18"
+  }
+}
