@@ -270,7 +270,7 @@ def update_user_status(user_id):
         logger.error(f"Error updating user status: {str(e)}")
         return jsonify({'success': False, 'message': 'Error updating user status'}), 500
     
-    #rooms management endpoints 
+#BRANCH MANAGEMENT ENDPOINTS
     
 #GET ALL BRANCHES
 @admin.route('/branches', methods=['GET'])
@@ -432,3 +432,30 @@ def delete_branch(branch_id):
     except Exception as e:
         logger.error(f"Error deleting branch: {str(e)}")
         return jsonify({'success': False, 'message': 'Error deleting branch'}), 500
+
+#ROOM MANAGEMENT ENDPOINT
+
+#GET ALL ROOMS
+@admin.route('/rooms', methods=['GET'])
+def get_all_rooms():
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute('''
+                       SELECT id, room_name, status, created_at, updated_at
+                       FROM rooms
+                       ''')
+        rows = cursor.fetchall()
+        rooms = [dict(row) for row in rows] if rows else []
+        return jsonify({'success': True, 'data': rooms}), 200
+    except Exception as e:
+        logger.error(f"Error fetching rooms: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error fetching rooms'}), 500
+#CREATE ROOM
+@admin.route('/rooms/create', methods=['POST'])
+def create_room():
+    try:
+        db = get_db()
+    except Exception as e:
+        logger.error(f"Error creating room: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error creating room'}), 500
