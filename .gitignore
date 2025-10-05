@@ -21,3 +21,8 @@ build/
 coverage
 package-lock.json
 yarn.lock
+
+#sql
+*.db
+*.sqlite
+*.sqlite3

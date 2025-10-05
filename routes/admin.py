@@ -19,7 +19,7 @@ def get_users():
         cursor.execute('''
             SELECT id, email, role, full_name, status, created_at, updated_at 
             FROM users 
-            ORDER BY created_at DESC
+            ORDER BY created_at ASC
         ''')
         users = []
         for row in cursor.fetchall():
@@ -264,7 +264,10 @@ def update_user_status(user_id):
         user = dict(row) if row else {}
 
         logger.info(f"Updated status for user with ID {user_id} to {status}")
-        return jsonify({'success': True, 'data': user, 'message': 'User status updated successfully'}), 200
+        return jsonify({'success': True, 
+                        'data': user, 
+                        'message': 'User status updated successfully'
+                        }), 200
 
     except Exception as e:
         logger.error(f"Error updating user status: {str(e)}")
@@ -281,7 +284,7 @@ def get_branches():
         cursor.execute('''
                        SELECT id, branch_name, status, created_at, updated_at 
                        FROM branches
-                       ORDER BY created_at DESC
+                       ORDER BY created_at ASC
                        ''')
         branches = []
         for row in cursor.fetchall():
@@ -340,6 +343,7 @@ def create_branch():
         return jsonify({'success': False, 'message': 'Error creating branch'}), 500
     
 #UPDATE BRANCH
+@admin.route('/branches/update/<int:branch_id>', methods=['PUT'])
 def update_branch(branch_id):
     try:
         data = request.get_json()
@@ -378,7 +382,10 @@ def update_branch(branch_id):
         logger.info(f"Updated branch with ID {branch_id}")
         if not row:
             return jsonify({'success': False, 'message': 'Branch not found'}), 404
-        return jsonify({'success': True, 'data': branch}), 200
+        return jsonify({'success': True, 
+                        'data': branch,
+                        'message': 'Branch updated successfully'
+                        }), 200
     except Exception as e:
         logger.error(f"Error updating branch: {str(e)}")
         return jsonify({'success': False, 'message': 'Error updating branch'}), 500
@@ -407,7 +414,10 @@ def update_branch_status(branch_id):
                        ''', (branch_id,))
         row = cursor.fetchone()
         branch = dict(row) if row else {}
-        return jsonify({'success': True, 'data': branch}), 200
+        return jsonify({'success': True, 
+                        'data': branch,
+                        'message': 'Branch status updated successfully'
+                        }), 200
     except Exception as e:
         logger.error(f"Error updating branch status: {str(e)}")
         return jsonify({'success': False, 'message': 'Error updating branch status'}), 500
@@ -451,11 +461,131 @@ def get_all_rooms():
     except Exception as e:
         logger.error(f"Error fetching rooms: {str(e)}")
         return jsonify({'success': False, 'message': 'Error fetching rooms'}), 500
+
 #CREATE ROOM
 @admin.route('/rooms/create', methods=['POST'])
 def create_room():
     try:
         db = get_db()
+        cursor = db.cursor()
+        data = request.get_json()
+        if not data:
+            return jsonify({'success': False, 'message': 'No input data provided'}), 400
+        
+        room_name = data.get('room_name', '').strip()
+        branch_id = data.get('branch_id')
+        capacity = data.get('capacity')
+        status = data.get('status', 'active').strip().lower()
+        if not room_name:
+            return jsonify({'success': False, 'message': 'Room name is required'}), 400
+        if not branch_id or not isinstance(branch_id, int):
+            return jsonify({'success': False, 'message': 'Valid branch_id is required'}), 400
+        if not capacity or not isinstance(capacity, int) or capacity <= 0:
+            return jsonify({'success': False, 'message': 'Valid capacity is required'}), 400
+        #check if branch exists
+        cursor.execute('SELECT id FROM branches WHERE id = ?', (branch_id,))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Branch not found'}), 404
+        #create room
+        cursor.execute('INSERT INTO rooms (room_name, branch_id, capacity, status) VALUES (?, ?, ?, ?)',
+                       (room_name, branch_id, capacity, status))
+        db.commit()
+        logger.info(f"Created room: {room_name} in branch ID {branch_id}")
+        return jsonify({'success': True, 'message': 'Room created successfully'}), 201
+    
     except Exception as e:
         logger.error(f"Error creating room: {str(e)}")
         return jsonify({'success': False, 'message': 'Error creating room'}), 500
+    
+#UPDATE ROOM
+@admin.route('/rooms/update/<int:room_id>', methods=['PUT'])
+def update_room(room_id):
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'success': False, 'message': 'No input data provided'}), 400
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute('SELECT id FROM rooms WHERE id = ?', (room_id,))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Room not found'}), 404
+        update_fields, params = [], []
+        # room_name
+        if 'room_name' in data:
+            room_name = data['room_name'].strip()
+            if not room_name:
+                return jsonify({'success': False, 'message': 'Room name cannot be empty'}), 400
+            update_fields.append('room_name = ?')
+            params.append(room_name)
+        # status
+        if 'status' in data:
+            status = data['status'].strip().lower()
+            if status not in ['active', 'inactive']:
+                return jsonify({'success': False, 'message': 'Invalid status'}), 400
+            update_fields.append('status = ?')
+            params.append(status)
+        if not update_fields:
+            return jsonify({'success': False, 'message': 'No valid fields to update'}), 400
+        params.append(room_id)
+        cursor.execute(f'UPDATE rooms SET {", ".join(update_fields)} WHERE id = ?', params)
+        db.commit()
+        logger.info(f"Updated room ID {room_id}: {data}")
+        return jsonify({'success': True, 'message': 'Room updated successfully'}), 200
+    except Exception as e:
+        logger.error(f"Error updating room: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error updating room'}), 500
+    
+#CHANGE ROOM STATUS
+@admin.route('/rooms/status/<int:room_id>', methods=['PATCH'])
+def update_room_status(room_id):
+    try:
+        db = get_db()
+        cursor = db.cursor()
+        #check if room exists
+        cursor.execute('SELECT id FROM rooms WHERE id = ?', (room_id,))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Room not found'}), 404
+        data = request.get_json()
+        status = data.get('status')
+        if status not in ['active', 'inactive']:
+            return jsonify({'success': False, 'message': 'Invalid status'}), 400
+        #update room status
+        cursor.execute('UPDATE rooms SET status = ? WHERE id = ?', (status, room_id))
+        db.commit()
+        logger.info(f"Updated status for room with ID {room_id} to {status}")
+        #fetch updated room
+        cursor.execute('''
+                       SELECT id, room_name, status, created_at, updated_at
+                       FROM rooms WHERE id = ?
+                       ''', (room_id,))
+        row = cursor.fetchone()
+        room = dict(row) if row else {}
+        return jsonify({'success': True, 
+                        'data': room,
+                        'message': 'Room status updated successfully'
+                        }), 200
+    
+    except Exception as e:
+        logger.error(f"Error updating room status: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error updating room status'}), 500
+    
+    #DELETE ROOM
+@admin.route('/rooms/delete/<int:room_id>', methods=['DELETE'])
+def delete_room(room_id):
+    try:
+        db = get_db()
+        cursor= db.cursor()
+        #check if room exists
+        cursor.execute('SELECT id, room_name FROM rooms WHERE id = ?', (room_id,))
+        row = cursor.fetchone()
+        if not row:
+            return jsonify({'success': False, 'message': 'Room not found'}), 404
+        room_name = row['room_name']
+        #delete room
+        cursor.execute('DELETE FROM rooms WHERE id = ?', (room_id,))
+        db.commit()
+        logger.info(f"Deleted room with ID {room_id} and name {room_name}")
+        return jsonify({'success': True, 'message': 'Room deleted successfully'}), 200
+    except Exception as e:
+        logger.error(f"Error deleting room: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error deleting room'}), 500
