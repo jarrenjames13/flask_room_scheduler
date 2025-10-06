@@ -60,33 +60,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
--- ===========================================
--- SCHEDULE RECURRENCES TABLE
--- ===========================================
-CREATE TABLE IF NOT EXISTS schedule_recurrences (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    schedule_id INTEGER NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    recurrence_type TEXT NOT NULL CHECK(recurrence_type IN ('daily', 'weekly', 'biweekly', 'monthly', 'yearly')),
-    day_of_week INTEGER CHECK(day_of_week BETWEEN 0 AND 6),  -- 0=Monday ... 6=Sunday
-    FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE
-);
 
--- ===========================================
--- SCHEDULE OCCURRENCES TABLE
--- ===========================================
-CREATE TABLE IF NOT EXISTS schedule_occurrences (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    schedule_id INTEGER NOT NULL,
-    occurrence_date DATE NOT NULL,
-    start_time TIME NOT NULL,
-    end_time TIME NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active'
-        CHECK(status IN ('active', 'cancelled', 'completed', 'rescheduled')),
-    FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE,
-    UNIQUE(schedule_id, occurrence_date)
-);
+
 
 -- ===========================================
 -- INDEXES
@@ -100,73 +75,43 @@ CREATE INDEX IF NOT EXISTS idx_schedules_teacher
 CREATE INDEX IF NOT EXISTS idx_rooms_branch 
     ON rooms(branch_id);
 
-CREATE INDEX IF NOT EXISTS idx_schedules_room_time 
-    ON schedules(room_id, schedule_date, start_time, end_time);
-
-CREATE INDEX IF NOT EXISTS idx_occurrences_room_date_time
-ON schedule_occurrences(occurrence_date, start_time, end_time);
 
 -- ===========================================
 -- TRIGGERS FOR updated_at AUTO-UPDATE
 -- ===========================================
 
--- Users: auto-update timestamp
+-- Users
 CREATE TRIGGER IF NOT EXISTS trg_update_users_timestamp
-BEFORE UPDATE ON users
+AFTER UPDATE ON users
 FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
 BEGIN
-    SET NEW.updated_at = CURRENT_TIMESTAMP;
+    UPDATE users SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
 
--- Branches: auto-update timestamp
+-- Branches
 CREATE TRIGGER IF NOT EXISTS trg_update_branches_timestamp
-BEFORE UPDATE ON branches
+AFTER UPDATE ON branches
 FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
 BEGIN
-    SET NEW.updated_at = CURRENT_TIMESTAMP;
+    UPDATE branches SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
 
--- Rooms: auto-update timestamp
+-- Rooms
 CREATE TRIGGER IF NOT EXISTS trg_update_rooms_timestamp
-BEFORE UPDATE ON rooms
+AFTER UPDATE ON rooms
 FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
 BEGIN
-    SET NEW.updated_at = CURRENT_TIMESTAMP;
+    UPDATE rooms SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
 
--- Schedules: auto-update timestamp
+Schedules
 CREATE TRIGGER IF NOT EXISTS trg_update_schedules_timestamp
-BEFORE UPDATE ON schedules
+AFTER UPDATE ON schedules
 FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
 BEGIN
-    SET NEW.updated_at = CURRENT_TIMESTAMP;
-END;
-
--- ===========================================
--- AUTO-DEACTIVATE TRIGGER FOR SCHEDULES
--- ===========================================
--- When a recurrence is updated or inserted,
--- automatically set its schedule to 'inactive' 
--- if the end_date has already passed.
-CREATE TRIGGER IF NOT EXISTS trg_auto_inactivate_schedule
-AFTER INSERT ON schedule_recurrences
-FOR EACH ROW
-BEGIN
-    UPDATE schedules
-    SET status = 'inactive',
-        updated_at = CURRENT_TIMESTAMP
-    WHERE id = NEW.schedule_id
-      AND DATE(NEW.end_date) < DATE('now');
-END;
-
--- Also handle when an existing recurrence is updated
-CREATE TRIGGER IF NOT EXISTS trg_auto_inactivate_schedule_update
-AFTER UPDATE ON schedule_recurrences
-FOR EACH ROW
-BEGIN
-    UPDATE schedules
-    SET status = 'inactive',
-        updated_at = CURRENT_TIMESTAMP
-    WHERE id = NEW.schedule_id
-      AND DATE(NEW.end_date) < DATE('now');
+    UPDATE schedules SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;

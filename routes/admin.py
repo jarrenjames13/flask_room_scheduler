@@ -1,3 +1,4 @@
+import datetime
 from flask import Blueprint, jsonify, request
 from werkzeug.security import generate_password_hash
 from init_db import get_db
@@ -591,433 +592,304 @@ def delete_room(room_id):
         return jsonify({'success': False, 'message': 'Error deleting room'}), 500
 
 #SCHEDULE MANAGEMENT ENDPOINTS
-
-#GET ALL SCHEDULES with optional filters
-# GET all schedules with optional filters
+#GET ALL SCHEDULES
 @admin.route('/schedules', methods=['GET'])
 def get_schedules():
-    try:
-        # ---  Extract Query Parameters ---
-        teacher_id = request.args.get('teacher_id', type=int)
-        room_id = request.args.get('room_id', type=int)
-        start_date = request.args.get('start_date')
-        end_date = request.args.get('end_date')
-
-        # ---  Base Query ---
-        query = '''
-            SELECT 
-                s.*, 
-                u.full_name AS teacher_name, 
-                r.room_name,
-                b.branch_name
+    try: 
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute('''
+            SELECT s.id, s.teacher_id, s.room_id, s.schedule_date, s.start_time, 
+                   s.end_time, s.title, s.description, s.status,
+                   u.full_name as teacher_name, r.room_name
             FROM schedules s
             JOIN users u ON s.teacher_id = u.id
             JOIN rooms r ON s.room_id = r.id
-            JOIN branches b ON r.branch_id = b.id
-            WHERE 1=1
-        '''
-        query_params = []
-
-        # ---  Dynamic Filters ---
-        if teacher_id:
-            query += " AND s.teacher_id = ?"
-            query_params.append(teacher_id)
-
-        if room_id:
-            query += " AND s.room_id = ?"
-            query_params.append(room_id)
-
-        if start_date:
-            query += " AND s.schedule_date >= ?"
-            query_params.append(start_date)
-
-        if end_date:
-            query += " AND s.schedule_date <= ?"
-            query_params.append(end_date)
-
-        query += " ORDER BY s.schedule_date DESC, s.start_time ASC"
-
-        # --- 4️⃣ Execute Main Query ---
-        db = get_db()
-        cursor = db.cursor()
-        cursor.execute(query, query_params)
-        schedules_data = cursor.fetchall()
-
-        if not schedules_data:
-            return jsonify({'success': True, 'data': [], 'count': 0}), 200
-
-        # --- 5️⃣ Fetch Recurrence Data in One Query (Optimized) ---
-        schedule_ids = [row['id'] for row in schedules_data]
-        recurrence_map = {}
-
-        if schedule_ids:
-            placeholder = ','.join(['?'] * len(schedule_ids))
-            cursor.execute(
-                f"SELECT * FROM schedule_recurrences WHERE schedule_id IN ({placeholder})",
-                schedule_ids
-            )
-            recurrences = cursor.fetchall()
-            recurrence_map = {r['schedule_id']: dict(r) for r in recurrences}
-
-        # --- 6️⃣ Combine Results ---
-        schedules = []
-        for schedule in schedules_data:
-            s = dict(schedule)
-            if s['id'] in recurrence_map:
-                s['recurrence'] = recurrence_map[s['id']]
-            schedules.append(s)
-
-        # --- 7️⃣ Return JSON Response ---
-        return jsonify({
-            'success': True,
-            'data': schedules,
-            'count': len(schedules)
-        }), 200
-
+            ORDER BY s.schedule_date, s.start_time
+        ''')
+        rows = cursor.fetchall()
+        schedules = [dict(row) for row in rows] if rows else []
+        return jsonify({'success': True, 'data': schedules}), 200
     except Exception as e:
-        logger.error(f"Error fetching schedules: {e}")
+        logger.error(f"Error fetching schedules: {str(e)}")
         return jsonify({'success': False, 'message': 'Error fetching schedules'}), 500
     
-#CHECK CONFLICTS
-from datetime import datetime, timedelta
-
-@admin.route('/schedules/check-conflicts', methods=['POST'])
-def check_schedule_conflicts():
+#INSERT SINGLE SCHEDULE
+@admin.route('/schedules/create', methods=['POST'])
+def create_schedule():    
     try:
         data = request.get_json()
-        schedule_id = data.get('schedule_id')  # None for new schedules
-        teacher_id = data.get('teacher_id')
-        room_id = data.get('room_id')
-        schedule_date = data.get('schedule_date')
-        start_time = data.get('start_time')
-        end_time = data.get('end_time')
-        recurrence = data.get('recurrence')
-
-        #  Validate required fields
-        if not all([teacher_id, room_id, schedule_date, start_time, end_time]):
-            return jsonify({'success': False, 'message': 'Missing required fields'}), 400
-
         db = get_db()
         cursor = db.cursor()
-        conflicts = []
-
-        #  Base conflict check query
-        base_query = '''
-            SELECT s.id, s.title, s.teacher_id, s.room_id,
-                   u.full_name AS teacher_name, r.room_name,
-                   s.schedule_date, s.start_time, s.end_time
-            FROM schedules s
-            JOIN users u ON s.teacher_id = u.id
-            JOIN rooms r ON s.room_id = r.id
-            WHERE s.schedule_date IN ({})
-              AND ((s.start_time < ? AND s.end_time > ?) OR 
-                   (s.start_time >= ? AND s.start_time < ?) OR
-                   (s.end_time > ? AND s.end_time <= ?))
-              AND (s.teacher_id = ? OR s.room_id = ?)
-        '''
-
-        #  Generate all dates to check (single or recurring)
-        dates_to_check = [schedule_date]
-
-        if recurrence and recurrence.get('type') == 'weekly':
-            days = recurrence.get('days_of_week', [])
-            rec_start = recurrence.get('start_date') or schedule_date
-            rec_end = recurrence.get('end_date') or schedule_date
-
-            def generate_recurrence_dates(start, end, days):
-                start = datetime.strptime(start, "%Y-%m-%d")
-                end = datetime.strptime(end, "%Y-%m-%d")
-                days = [d.lower() for d in days]
-                day_map = {
-                    "monday": 0, "tuesday": 1, "wednesday": 2,
-                    "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6
-                }
-                day_nums = [day_map[d] for d in days if d in day_map]
-                all_dates = []
-                current = start
-                while current <= end:
-                    if current.weekday() in day_nums:
-                        all_dates.append(current.strftime("%Y-%m-%d"))
-                    current += timedelta(days=1)
-                return all_dates
-
-            recurrence_dates = generate_recurrence_dates(rec_start, rec_end, days)
-            # Combine and remove duplicates
-            dates_to_check = list(set(dates_to_check + recurrence_dates))
-
-        #  Build placeholders dynamically for SQL IN clause
-        placeholders = ','.join(['?'] * len(dates_to_check))
-        query = base_query.format(placeholders)
-
-        params = (
-            *dates_to_check,
-            end_time, start_time, start_time, end_time, start_time, end_time,
-            teacher_id, room_id
-        )
-
-        #  Exclude the current schedule if it's an update
-        if schedule_id:
-            query += " AND s.id != ?"
-            params = (*params, schedule_id)
-
-        cursor.execute(query, params)
-        conflicts_data = cursor.fetchall()
-
-        #  Process and label conflicts
-        for conflict in conflicts_data:
-            c = dict(conflict)
-            c['conflict_type'] = []
-            if c['teacher_id'] == teacher_id:
-                c['conflict_type'].append('teacher')
-            if c['room_id'] == room_id:
-                c['conflict_type'].append('room')
-
-            # Tag recurrence date if it belongs to recurrence pattern
-            if c['schedule_date'] != schedule_date:
-                c['recurrence_date'] = c['schedule_date']
-
-            conflicts.append(c)
-
-        #  Final response
-        return jsonify({
-            'success': True,
-            'has_conflicts': len(conflicts) > 0,
-            'conflicts': conflicts
-        }), 200
-
-    except Exception as e:
-        logger.error(f"Error checking schedule conflicts: {str(e)}")
-        return jsonify({'success': False, 'message': 'Error checking conflicts'}), 500
-
-#CREATE NEW SCHEDULE
-from datetime import datetime, timedelta
-
-@admin.route('/schedules/create', methods=['POST'])
-def create_schedule():
-    try:
-        data = request.get_json()
-
-        #  Required fields validation
-        required_fields = ['teacher_id', 'room_id', 'schedule_date', 'start_time', 'end_time', 'title']
-        missing = [f for f in required_fields if f not in data]
-        if missing:
-            return jsonify({'success': False, 'message': f'Missing required fields: {", ".join(missing)}'}), 400
-
+        if not data:
+            return jsonify({'success': False, 'message': 'No input data provided'}), 400
+        required_fields = ['teacher_id', 'room_id', 'schedule_date', 
+                           'start_time', 'end_time', 'title', 'created_by'
+                           ]
+        if not all(field in data for field in required_fields):
+            return jsonify({'success': False, 'message': 'Missing required fields'}), 400
+        
         teacher_id = data['teacher_id']
         room_id = data['room_id']
         schedule_date = data['schedule_date']
         start_time = data['start_time']
         end_time = data['end_time']
+        title = data['title'].strip()
+        description = data.get('description', '').strip()
+        created_by = data['created_by']
+        
+        
+        #prevent conflicting schedules
+        cursor.execute('''
+                       SELECT COUNT(*) FROM schedules
+                          WHERE room_id = ? AND schedule_date = ?
+                          AND ((? BETWEEN start_time AND end_time)
+                          OR (? BETWEEN start_time AND end_time)
+                        OR (start_time BETWEEN ? AND ?))
+                       ''')
+        room_conflict = cursor.fetchone()[0]
+        
+        cursor.execute('''
+                       SELECT COUNT(*) FROM schedules
+                          WHERE teacher_id = ? AND schedule_date = ?
+                            AND ((? BETWEEN start_time AND end_time)
+                            OR (? BETWEEN start_time AND end_time)
+                            OR (start_time BETWEEN ? AND ?))
+                       ''')
+        teacher_conflict = cursor.fetchone()[0]
+        
+        if room_conflict > 0:
+            return jsonify({
+                'success': False,
+                'message':f'Conflict: Room ID {room_id} is already booked for the selected time slot on {schedule_date}'
+            })
+
+        if teacher_conflict > 0:
+            return jsonify({
+                'success': False,
+                'message':f'Conflict: Teacher ID {teacher_id} is already booked for the selected time slot on {schedule_date}'
+            })
+        #insert schedule
+        cursor.execute('''
+                       INSERT INTO schedules (teacher_id, room_id, schedule_date, start_time, end_time,
+                       title, description, created_by)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ''', (teacher_id, room_id, schedule_date, start_time, end_time, title, description, created_by))
+        db.commit()
+        schedule_id = cursor.lastrowid
+        logger.info(f"Created schedule ID {schedule_id} for teacher ID {teacher_id} in room ID {room_id} on {schedule_date}")   
+        return jsonify({'success': True, 'message': 'Schedule created successfully', 'schedule_id': schedule_id}), 201
+    except Exception as e:
+        logger.error(f"Error creating schedule: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error creating schedule'}), 500
+    
+        
+#INSERT RECURRING SCHEDULES    
+@admin.route('/schedules/recurring/create', methods=['POST'])
+def insert_recurring_schedules():
+    data = request.get_json()
+    required_fields = ['teacher_id', 'room_id', 'start_date', 'end_date',
+                       'start_time', 'end_time', 'title', 'recurrence_pattern', 'created_by'
+                       ]
+    if not data or not all(field in data for field in required_fields):
+        return jsonify({'success': False, 'message': 'Missing required fields'}), 400
+    try:
+        # Extract values
+        teacher_id = data['teacher_id']
+        room_id = data['room_id']
+        start_date = datetime.strptime(data['start_date'], '%Y-%m-%d').date()
+        end_date = datetime.strptime(data['end_date'], '%Y-%m-%d').date()
+        start_time = data['start_time']
+        end_time = data['end_time']
         title = data['title']
         description = data.get('description', '')
-        created_by = data.get('created_by')
-        status = data.get('status', 'active')
-        recurrence = data.get('recurrence', {})
+        created_by = data['created_by']
+
+        # Selected days (weekly recurrence)
+        day_flags = {
+            0: data.get('monday', False),
+            1: data.get('tuesday', False),
+            2: data.get('wednesday', False),
+            3: data.get('thursday', False),
+            4: data.get('friday', False),
+            5: data.get('saturday', False),
+            6: data.get('sunday', False)
+        }
 
         db = get_db()
-        cursor = db.cursor()
+        cursor = db.cursor()    
+        inserted_ids = []
+        conflict_dates = []
+        
+        current_date = start_date
+        while current_date <= end_date:
+            if day_flags.get(current_date.weekday(), False):
+                # Check for conflicts
+               # --- Room Conflict ---
+                cursor.execute("""
+                    SELECT COUNT(*) FROM schedules
+                    WHERE room_id = ? AND schedule_date = ?
+                    AND ((? BETWEEN start_time AND end_time)
+                        OR (? BETWEEN start_time AND end_time)
+                        OR (start_time BETWEEN ? AND ?))
+                """, (room_id, current_date, start_time, end_time, start_time, end_time))
+                room_conflict = cursor.fetchone()[0]
 
-        #  Begin transaction
-        db.execute("BEGIN")
+                # --- Teacher Conflict ---
+                cursor.execute("""
+                    SELECT COUNT(*) FROM schedules
+                    WHERE teacher_id = ? AND schedule_date = ?
+                    AND ((? BETWEEN start_time AND end_time)
+                        OR (? BETWEEN start_time AND end_time)
+                        OR (start_time BETWEEN ? AND ?))
+                """, (teacher_id, current_date, start_time, end_time, start_time, end_time))
+                teacher_conflict = cursor.fetchone()[0]
 
-        # --- Step 1: Insert main schedule ---
-        cursor.execute('''
-            INSERT INTO schedules (
-                teacher_id, room_id, schedule_date, start_time, end_time,
-                title, description, created_by, status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (teacher_id, room_id, schedule_date, start_time, end_time,
-              title, description, created_by, status))
+                if room_conflict > 0 or teacher_conflict > 0:
+                    conflict_dates.append(current_date.isoformat())
+                else:
+                    # Insert non-conflicting schedule
+                    cursor.execute("""
+                        INSERT INTO schedules (
+                            teacher_id, room_id, schedule_date, start_time, end_time,
+                            title, description, created_by
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        teacher_id, room_id, current_date.isoformat(),
+                        start_time, end_time, title, description, created_by
+                    ))
+                    inserted_ids.append(cursor.lastrowid)
 
-        schedule_id = cursor.lastrowid
+            current_date += datetime.timedelta(days=1)
 
-        # --- Step 2: Handle recurrence if provided ---
-        rec_type = recurrence.get('type', 'none')
-        if rec_type != 'none':
-            start_date = recurrence.get('start_date', schedule_date)
-            end_date = recurrence.get('end_date', schedule_date)
-
-            # Insert recurrence metadata
-            cursor.execute('''
-                INSERT INTO schedule_recurrences (schedule_id, start_date, end_date, recurrence_type)
-                VALUES (?, ?, ?, ?)
-            ''', (schedule_id, start_date, end_date, rec_type))
-
-            # Generate occurrences
-            occurrences = generate_occurrences(schedule_id, rec_type, start_date, end_date, start_time, end_time)
-
-            # Bulk insert occurrences
-            cursor.executemany('''
-                INSERT OR IGNORE INTO schedule_occurrences
-                (schedule_id, occurrence_date, start_time, end_time, status)
-                VALUES (?, ?, ?, ?, 'active')
-            ''', occurrences)
-
-        #  Commit everything
         db.commit()
-
-        return jsonify({
+        #RESPONSES
+        response = {
             'success': True,
-            'data': {'id': schedule_id},
-            'message': 'Schedule created successfully'
-        }), 201
-
+            'inserted_count': len(inserted_ids),
+            'conflict_count': len(conflict_dates),
+            'inserted_ids': inserted_ids,
+            'conflict_dates': conflict_dates,
+        }
+        
+        if conflict_dates:
+            response['message']=(
+                f'{len(inserted_ids)} schedules created successfully. '
+                f'{len(conflict_dates)} conflicts detected and skipped'
+            )
     except Exception as e:
-        db.execute("ROLLBACK")
-        logger.error(f"Error creating schedule: {str(e)}")
-        return jsonify({'success': False, 'message': f'Error creating schedule: {str(e)}'}), 500
+        logger.error(f"Error creating recurring schedules: {str(e)}")
+        return jsonify({'success': False, 'message': 'Error creating recurring schedules'}), 500
 
-
-def generate_occurrences(schedule_id, rec_type, start_date, end_date, start_time, end_time):
-    """
-    Generate (schedule_id, occurrence_date, start_time, end_time) tuples
-    for bulk insert depending on recurrence type.
-    """
-    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-    end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-    occurrences = []
-
-    if rec_type == 'daily':
-        current = start_dt
-        while current <= end_dt:
-            occurrences.append((schedule_id, current.strftime("%Y-%m-%d"), start_time, end_time))
-            current += timedelta(days=1)
-
-    elif rec_type == 'weekly':
-        # Repeat every 7 days starting from the same weekday
-        current = start_dt
-        original_weekday = start_dt.weekday()
-        # move to the first date matching the original weekday
-        while current.weekday() != original_weekday:
-            current += timedelta(days=1)
-        while current <= end_dt:
-            occurrences.append((schedule_id, current.strftime("%Y-%m-%d"), start_time, end_time))
-            current += timedelta(days=7)
-    elif rec_type == 'biweekly':
-        # Repeat every 14 days starting from the same weekday
-        current = start_dt
-        original_weekday = start_dt.weekday()
-        # move to the first date matching the original weekday
-        while current.weekday() != original_weekday:
-            current += timedelta(days=1)
-        while current <= end_dt:
-            occurrences.append((schedule_id, current.strftime("%Y-%m-%d"), start_time, end_time))
-            current += timedelta(days=14)
-    # You can extend easily here:
-    # elif rec_type == 'monthly': ...
-
-    return occurrences
-
-#UPDATE SCHEDULE
+#UPDATE SCHEDULE    
 @admin.route('/schedules/update/<int:schedule_id>', methods=['PUT'])
 def update_schedule(schedule_id):
+    """
+    Update a schedule and check for conflicts with other schedules.
+    """
     try:
         data = request.get_json()
         db = get_db()
         cursor = db.cursor()
 
-        #  Validate schedule existence
-        cursor.execute('SELECT id FROM schedules WHERE id = ?', (schedule_id,))
-        if not cursor.fetchone():
+        # Check if schedule exists
+        cursor.execute('SELECT * FROM schedules WHERE id = ?', (schedule_id,))
+        schedule = cursor.fetchone()
+        if not schedule:
             return jsonify({'success': False, 'message': 'Schedule not found'}), 404
 
-        db.execute("BEGIN TRANSACTION")
+        # Extract updated values (fallback to current values if not provided)
+        teacher_id = data.get('teacher_id', schedule['teacher_id'])
+        room_id = data.get('room_id', schedule['room_id'])
+        schedule_date = data.get('schedule_date', schedule['schedule_date'])
+        start_time = data.get('start_time', schedule['start_time'])
+        end_time = data.get('end_time', schedule['end_time'])
+        title = data.get('title', schedule['title'])
+        description = data.get('description', schedule['description'])
+        status = data.get('status', schedule['status'])
 
-        try:
-            #  Define allowed fields and build dynamic query
-            allowed_fields = [
-                'teacher_id', 'room_id', 'schedule_date',
-                'start_time', 'end_time', 'title', 'description', 'status'
-            ]
+        # --- Conflict Check: Room ---
+        cursor.execute("""
+            SELECT COUNT(*) FROM schedules
+            WHERE room_id = ? AND schedule_date = ?
+            AND id != ?  -- exclude the schedule being updated
+            AND ((? BETWEEN start_time AND end_time)
+                OR (? BETWEEN start_time AND end_time)
+                OR (start_time BETWEEN ? AND ?))
+        """, (room_id, schedule_date, schedule_id, start_time, end_time, start_time, end_time))
+        room_conflict = cursor.fetchone()[0]
 
-            update_fields = [f"{key} = ?" for key in allowed_fields if key in data]
-            params = [data[key] for key in allowed_fields if key in data]
+        # --- Conflict Check: Teacher ---
+        cursor.execute("""
+            SELECT COUNT(*) FROM schedules
+            WHERE teacher_id = ? AND schedule_date = ?
+            AND id != ? 
+            AND ((? BETWEEN start_time AND end_time)
+                OR (? BETWEEN start_time AND end_time)
+                OR (start_time BETWEEN ? AND ?))
+        """, (teacher_id, schedule_date, schedule_id, start_time, end_time, start_time, end_time))
+        teacher_conflict = cursor.fetchone()[0]
 
-            if update_fields:
-                query = f"UPDATE schedules SET {', '.join(update_fields)} WHERE id = ?"
-                params.append(schedule_id)
-                cursor.execute(query, params)
+        if room_conflict > 0 or teacher_conflict > 0:
+            return jsonify({
+                'success': False,
+                'message': 'Conflict detected: overlapping schedule found for room or teacher.'
+            }), 409  # Conflict status code
 
-            #  Handle recurrence logic
-            recurrence = data.get('recurrence')
-            if recurrence:
-                cursor.execute('DELETE FROM schedule_recurrences WHERE schedule_id = ?', (schedule_id,))
-                cursor.execute('''
-                    DELETE FROM schedule_occurrences
-                    WHERE schedule_id = ? AND occurrence_date >= CURRENT_DATE
-                ''', (schedule_id,))
+        # --- Update the schedule ---
+        cursor.execute('''
+            UPDATE schedules 
+            SET teacher_id = ?, room_id = ?, schedule_date = ?, 
+                start_time = ?, end_time = ?, title = ?,
+                description = ?, status = ?
+            WHERE id = ?
+        ''', (
+            teacher_id, room_id, schedule_date,
+            start_time, end_time, title,
+            description, status, schedule_id
+        ))
 
-                rec_type = recurrence.get('type')
-                if rec_type and rec_type.lower() != 'none':
-                    start_date = recurrence.get('start_date', data.get('schedule_date'))
-                    end_date = recurrence.get('end_date')
-
-                    if not start_date or not end_date:
-                        raise ValueError("Recurrence must include start_date and end_date")
-
-                    day_of_week = None
-                    if rec_type == 'weekly':
-                        from datetime import datetime
-                        schedule_dt = datetime.strptime(start_date, '%Y-%m-%d')
-                        day_of_week = schedule_dt.weekday()
-
-                    cursor.execute('''
-                        INSERT INTO schedule_recurrences (schedule_id, start_date, end_date, day_of_week)
-                        VALUES (?, ?, ?, ?)
-                    ''', (schedule_id, start_date, end_date, day_of_week))
-
-                    generate_occurrences(schedule_id, recurrence)
-
-            db.commit()
-            return jsonify({'success': True, 'message': 'Schedule updated successfully'}), 200
-
-        except Exception as e:
-            db.execute("ROLLBACK")
-            logger.error(f"Transaction error updating schedule: {str(e)}")
-            return jsonify({'success': False, 'message': f'Error updating schedule: {str(e)}'}), 500
+        db.commit()
+        return jsonify({'success': True, 'message': 'Schedule updated successfully'}), 200
 
     except Exception as e:
-        logger.error(f"Error updating schedule: {str(e)}")
-        return jsonify({'success': False, 'message': 'Error updating schedule'}), 500
+        print(f" Error updating schedule: {e}")
+        return jsonify({'success': False, 'message': str(e)}), 500
 
-# Delete schedule
+# DELETE SCHEDULE
 @admin.route('/schedules/delete/<int:schedule_id>', methods=['DELETE'])
 def delete_schedule(schedule_id):
+    """
+    Delete a single schedule or an entire recurring group.
+    Query param ?all=true will delete all schedules in the same recurrence.
+    """
     try:
         db = get_db()
         cursor = db.cursor()
-        
-        # Check if schedule exists
-        cursor.execute('SELECT id FROM schedules WHERE id = ?', (schedule_id,))
-        if not cursor.fetchone():
+
+        # Find the schedule
+        cursor.execute('SELECT id, recurrence_id FROM schedules WHERE id = ?', (schedule_id,))
+        schedule = cursor.fetchone()
+
+        if not schedule:
             return jsonify({'success': False, 'message': 'Schedule not found'}), 404
-        
-        # Start transaction
-        db.execute("BEGIN TRANSACTION")
-        
-        try:
-            # Delete recurrences and occurrences first (due to foreign key constraints)
-            cursor.execute('DELETE FROM schedule_recurrences WHERE schedule_id = ?', (schedule_id,))
-            cursor.execute('DELETE FROM schedule_occurrences WHERE schedule_id = ?', (schedule_id,))
-            
-            # Delete the schedule
+
+        recurrence_id = schedule['recurrence_id']
+        delete_all = request.args.get('all', 'false').lower() == 'true'
+
+        if recurrence_id and delete_all:
+            # Delete all recurring schedules in the same group
+            cursor.execute('DELETE FROM schedules WHERE recurrence_id = ?', (recurrence_id,))
+            message = 'All recurring schedules deleted successfully'
+        else:
+            # Delete only this specific schedule
             cursor.execute('DELETE FROM schedules WHERE id = ?', (schedule_id,))
-            
-            # Commit the transaction
-            db.commit()
-            
-            return jsonify({
-                'success': True,
-                'message': 'Schedule deleted successfully'
-            }), 200
-            
-        except Exception as e:
-            # Rollback on error
-            db.execute("ROLLBACK")
-            logger.error(f"Transaction error deleting schedule: {str(e)}")
-            return jsonify({'success': False, 'message': f'Error deleting schedule: {str(e)}'}), 500
-        
+            message = 'Schedule deleted successfully'
+
+        db.commit()
+
+        return jsonify({'success': True, 'message': message}), 200
+
     except Exception as e:
-        logger.error(f"Error deleting schedule: {str(e)}")
-        return jsonify({'success': False, 'message': 'Error deleting schedule'}), 500
+        print(f" Error deleting schedule: {e}")
+        return jsonify({'success': False, 'message': str(e)}), 500

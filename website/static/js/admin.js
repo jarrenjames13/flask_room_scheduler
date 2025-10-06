@@ -943,7 +943,6 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const res = await Get("/admin/rooms");
       rooms = res.data;
-      filteredRooms = [...rooms]; 
       if (rooms.length === 0) {
         roomTableBody.classList.add("hidden");
         emptyRoomState.classList.remove("hidden");
