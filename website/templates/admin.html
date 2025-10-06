@@ -694,9 +694,247 @@
           <i class="fas fa-door-open text-red-600"></i>
           <span>Room Management</span>
         </h1>
-        <div id="room-management-content"></div>
+
+        <div class="flex flex-wrap items-center justify-between mb-8 gap-4">
+          <!-- Add Room Button (Left) -->
+          <button
+            id="open-add-room"
+            class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-red-600 to-red-700 text-white font-medium rounded-lg shadow-md hover:from-red-700 hover:to-red-800 hover:shadow-lg active:scale-95 transition-all duration-200"
+          >
+            <i class="fas fa-plus text-sm"></i>
+            <span>Add New Room</span>
+          </button>
+
+          <!-- Branch Filter (Right) -->
+          <div class="flex flex-col w-full sm:w-64">
+            <label
+              for="branch-filter"
+              class="text-sm font-semibold text-gray-600 mb-1 flex items-center gap-1"
+            >
+              <i class="fas fa-code-branch text-red-500"></i>
+              Filter by Branch
+            </label>
+            <div class="relative">
+              <select
+                id="branch-filter"
+                class="w-full appearance-none px-4 py-2.5 border border-gray-300 rounded-lg shadow-sm bg-white text-gray-800 focus:ring-2 focus:ring-red-500 focus:border-red-500 transition duration-150 ease-in-out"
+              >
+                <option value="all">All Branches</option>
+                <!-- Dynamically populated -->
+              </select>
+              <i
+                class="fas fa-chevron-down absolute right-3 top-3 text-gray-400 pointer-events-none"
+              ></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rooms Table -->
+        <div
+          class="bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden"
+        >
+          <div
+            class="px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-slate-50 to-slate-100"
+          >
+            <h2 class="text-xl font-semibold text-slate-800 flex items-center">
+              <i class="fas fa-table mr-2 text-red-600"></i> Room Database
+            </h2>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="min-w-full">
+              <thead class="bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th
+                    class="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    ID
+                  </th>
+                  <th
+                    class="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    Room Name
+                  </th>
+                  <th
+                    class="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    Branch
+                  </th>
+                  <th
+                    class="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    Capacity
+                  </th>
+                  <th
+                    class="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    Status
+                  </th>
+                  <th
+                    class="px-6 py-3 text-center text-xs font-semibold text-slate-600 uppercase"
+                  >
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="room-table-body" class="divide-y divide-slate-200">
+                <!-- Dynamic room rows will be inserted here -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Empty State -->
+          <div id="emptyRoomState" class="hidden py-16 text-center">
+            <i class="fas fa-door-open text-slate-300 text-6xl mb-4"></i>
+            <p class="text-slate-500 text-lg font-medium">No rooms found</p>
+            <p class="text-slate-400 text-sm mt-2">
+              Add a new room to get started
+            </p>
+          </div>
+        </div>
       </section>
 
+      <!-- Room Modal -->
+      <div
+        id="room-modal"
+        class="hidden fixed inset-0 bg-black bg-opacity-50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      >
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full">
+          <div
+            class="px-6 py-5 border-b border-slate-200 bg-gradient-to-r from-red-50 to-red-100"
+          >
+            <h3
+              id="room-modal-title"
+              class="text-2xl font-bold text-red-700 flex items-center"
+            >
+              <i class="fas fa-door-open mr-2"></i> Add Room
+            </h3>
+          </div>
+
+          <form id="room-form" class="p-6 space-y-5">
+            <input type="hidden" id="room-id" />
+
+            <div>
+              <label
+                for="room-name"
+                class="block text-sm font-semibold text-slate-700 mb-2"
+                >Room Name</label
+              >
+              <input
+                id="room-name"
+                name="room_name"
+                type="text"
+                placeholder="Room Name"
+                required
+                class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <div>
+              <label
+                for="room-branch"
+                class="block text-sm font-semibold text-slate-700 mb-2"
+                >Branch</label
+              >
+              <select
+                id="room-branch"
+                name="branch_id"
+                required
+                class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent transition"
+              >
+                <!-- Branch options will be populated dynamically -->
+              </select>
+            </div>
+
+            <div>
+              <label
+                for="room-capacity"
+                class="block text-sm font-semibold text-slate-700 mb-2"
+                >Capacity</label
+              >
+              <input
+                id="room-capacity"
+                name="capacity"
+                type="number"
+                min="1"
+                placeholder="Room Capacity"
+                required
+                class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent transition"
+              />
+            </div>
+
+            <div class="flex justify-end space-x-2">
+              <button
+                type="button"
+                id="close-room-modal"
+                class="px-4 py-2 border rounded-lg hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                class="px-4 py-2 bg-red-700 text-white rounded-lg hover:bg-red-800 transition"
+              >
+                Save Room
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Delete Room Modal -->
+      <div
+        id="delete-room-modal"
+        class="hidden fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm z-50"
+      >
+        <div class="bg-white w-full max-w-sm p-6 rounded-lg shadow-lg">
+          <h2 class="text-lg font-semibold mb-4">Confirm Delete</h2>
+          <p class="mb-4 text-gray-600">
+            Are you sure you want to delete this room?
+          </p>
+          <div class="flex justify-end space-x-2">
+            <button
+              id="cancel-room-delete"
+              class="px-4 py-2 border rounded-lg hover:bg-slate-100 transition"
+            >
+              Cancel
+            </button>
+            <button
+              id="confirm-room-delete"
+              class="px-4 py-2 bg-red-700 text-white rounded-lg hover:bg-red-800 transition"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Room Status Modal -->
+      <div
+        id="room-status-modal"
+        class="hidden fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm z-50"
+      >
+        <div class="bg-white w-full max-w-sm p-6 rounded-lg shadow-lg">
+          <h2 class="text-lg font-semibold mb-4">Change Room Status</h2>
+          <p class="mb-4 text-gray-600">
+            Are you sure you want to change the status of this room?
+          </p>
+          <div class="flex justify-end space-x-2">
+            <button
+              id="cancel-room-status-change"
+              class="px-4 py-2 border rounded-lg hover:bg-slate-100 transition"
+            >
+              Cancel
+            </button>
+            <button
+              id="confirm-room-status-change"
+              class="px-4 py-2 bg-yellow-400 text-white rounded-lg hover:bg-yellow-500 transition"
+            >
+              Change Status
+            </button>
+          </div>
+        </div>
+      </div>
       <!-- Schedule Management Section -->
       <section id="schedule-management" class="hidden p-6">
         <h1 class="text-2xl font-bold mb-6 flex items-center space-x-2">

@@ -2,6 +2,9 @@ import { showToast } from "./toast.js";
 import { Post, Get, Put, Delete, Patch } from "./api.js";
 let selectedUserId = null;
 let users = [];
+let selectedRoomId = null;
+let rooms = [];
+let filteredRooms = [];
 
 document.addEventListener("DOMContentLoaded", () => {
   const sidebar = document.getElementById("sidebar");
@@ -511,15 +514,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!statusModal.classList.contains("hidden")) {
         closeStatusChangeModal();
       }
-
     }
   });
 
   // Initial data loading
   fetchUsers();
-  fetchBranches();
-
-
 
   // Branch Management
   let selectedBranchId = null;
@@ -535,10 +534,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const openAddBranchBtn = document.getElementById("open-add-branch");
   const closeBranchModalBtn = document.getElementById("close-branch-modal");
   const cancelBranchDeleteBtn = document.getElementById("cancel-branch-delete");
-  const confirmBranchDeleteBtn = document.getElementById("confirm-branch-delete");
+  const confirmBranchDeleteBtn = document.getElementById(
+    "confirm-branch-delete"
+  );
   const branchStatusModal = document.getElementById("branch-status-modal");
-  const cancelBranchStatusChangeBtn = document.getElementById("cancel-branch-status-change");
-  const confirmBranchStatusChangeBtn = document.getElementById("confirm-branch-status-change");
+  const cancelBranchStatusChangeBtn = document.getElementById(
+    "cancel-branch-status-change"
+  );
+  const confirmBranchStatusChangeBtn = document.getElementById(
+    "confirm-branch-status-change"
+  );
 
   // ===== API OPERATIONS =====
   /**
@@ -557,6 +562,7 @@ document.addEventListener("DOMContentLoaded", () => {
       branchTableBody.classList.remove("hidden");
       emptyBranchState.classList.add("hidden");
       renderBranches();
+      populateBranchDropdowns();
       showToast("Branches loaded successfully", "success");
     } catch (error) {
       const errorMessage =
@@ -565,7 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(errorMessage, "error");
     }
   }
-
+  fetchBranches().then(() => {
+    initializeRoomManagement();
+  });
   /**
    * Create new branch
    */
@@ -587,7 +595,7 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(errorMessage, "error");
     }
   }
-  
+
   /**
    * Update existing branch
    */
@@ -609,7 +617,7 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(errorMessage, "error");
     }
   }
-  
+
   /**
    * Delete a branch
    */
@@ -684,19 +692,37 @@ document.addEventListener("DOMContentLoaded", () => {
           : '<span class="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs">Inactive</span>';
 
       row.innerHTML = `
-        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${escapeHTML(branch.id)}</td>
-        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${escapeHTML(branch.branch_name)}</td>
+        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${escapeHTML(
+          branch.id
+        )}</td>
+        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${escapeHTML(
+          branch.branch_name
+        )}</td>
         <td class="px-6 py-4 whitespace-nowrap text-left">${statusBadge}</td>
-        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${formatDate(branch.created_at)}</td>
-        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${formatDate(branch.updated_at)}</td>
+        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${formatDate(
+          branch.created_at
+        )}</td>
+        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${formatDate(
+          branch.updated_at
+        )}</td>
         <td class="px-6 py-4 whitespace-nowrap text-center select-none">
-          <button class="edit-branch-btn select-none text-blue-600 hover:text-blue-800 mx-1" data-id="${branch.id}">
+          <button class="edit-branch-btn select-none text-blue-600 hover:text-blue-800 mx-1" data-id="${
+            branch.id
+          }">
             <i class="fas fa-edit text-lg"></i>
           </button>
-          <button class="status-branch-btn select-none text-${branch.status === "active" ? "green" : "gray"}-600 hover:text-${branch.status === "active" ? "green" : "gray"}-800 mx-1" data-id="${branch.id}">
-            <i class="fas fa-${branch.status === "active" ? "toggle-on" : "toggle-off"} text-lg"></i>
+          <button class="status-branch-btn select-none text-${
+            branch.status === "active" ? "green" : "gray"
+          }-600 hover:text-${
+        branch.status === "active" ? "green" : "gray"
+      }-800 mx-1" data-id="${branch.id}">
+            <i class="fas fa-${
+              branch.status === "active" ? "toggle-on" : "toggle-off"
+            } text-lg"></i>
           </button>
-          <button class="delete-branch-btn select-none text-red-600 hover:text-red-800 mx-1" data-id="${branch.id}">
+          <button class="delete-branch-btn select-none text-red-600 hover:text-red-800 mx-1" data-id="${
+            branch.id
+          }">
             <i class="fas fa-trash-alt text-lg"></i>
           </button>
         </td>
@@ -708,7 +734,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Add event listeners to the action buttons
     addBranchActionListeners();
   }
-  
+
   /**
    * Add event listeners for branch actions
    */
@@ -813,7 +839,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const formData = new FormData(branchForm);
     const branchData = {
-      branch_name: formData.get("branch_name")
+      branch_name: formData.get("branch_name"),
     };
 
     if (selectedBranchId) {
@@ -836,12 +862,16 @@ document.addEventListener("DOMContentLoaded", () => {
   confirmBranchDeleteBtn.addEventListener("click", deleteBranch);
 
   // Status modal events
-  cancelBranchStatusChangeBtn.addEventListener("click", closeBranchStatusChangeModal);
+  cancelBranchStatusChangeBtn.addEventListener(
+    "click",
+    closeBranchStatusChangeModal
+  );
   confirmBranchStatusChangeBtn.addEventListener("click", () => {
     const currentBranch = branches.find((b) => b.id == selectedBranchId);
     if (currentBranch) {
       // Toggle the current status
-      const newStatus = currentBranch.status === "active" ? "inactive" : "active";
+      const newStatus =
+        currentBranch.status === "active" ? "inactive" : "active";
       updateBranchStatus(selectedBranchId, newStatus === "active");
       closeBranchStatusChangeModal();
     }
@@ -866,7 +896,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-
   //close modals on ESC key
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -882,5 +911,426 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  /** ROOM MANAGEMENT */
 
+  //DOM element references
+  const roomTableBody = document.getElementById("room-table-body");
+  const emptyRoomState = document.getElementById("emptyRoomState");
+  const roomModal = document.getElementById("room-modal");
+  const roomForm = document.getElementById("room-form");
+  const roomModalTitle = document.getElementById("room-modal-title");
+  const deleteRoomModal = document.getElementById("delete-room-modal");
+  const openAddRoomBtn = document.getElementById("open-add-room");
+  const closeRoomModalBtn = document.getElementById("close-room-modal");
+  const cancelRoomDeleteBtn = document.getElementById("cancel-room-delete");
+  const confirmRoomDeleteBtn = document.getElementById("confirm-room-delete");
+  const roomStatusModal = document.getElementById("room-status-modal");
+  const cancelRoomStatusChangeBtn = document.getElementById(
+    "cancel-room-status-change"
+  );
+  const confirmRoomStatusChangeBtn = document.getElementById(
+    "confirm-room-status-change"
+  );
+  const branchFilter = document.getElementById("branch-filter");
+  const roomBranchSelect = document.getElementById("room-branch");
+
+  // ===== API OPERATIONS =====
+  /**
+   * Fetch all rooms from the API
+   */
+
+  async function fetchRooms() {
+    try {
+      const res = await Get("/admin/rooms");
+      rooms = res.data;
+      filteredRooms = [...rooms]; 
+      if (rooms.length === 0) {
+        roomTableBody.classList.add("hidden");
+        emptyRoomState.classList.remove("hidden");
+        showToast("No rooms found", "warning");
+        return;
+      }
+      roomTableBody.classList.remove("hidden");
+      emptyRoomState.classList.add("hidden");
+      renderRooms();
+      showToast("Rooms loaded successfully", "success");
+      console.log(rooms);
+    } catch (error) {
+      showToast("Error loading rooms", "error");
+      console.error("Error fetching rooms:", error);
+    }
+  }
+  // Create new room
+  async function createRoom(roomData) {
+    try {
+      const res = await Post("/admin/rooms/create", roomData);
+      if (res.success) {
+        showToast("Room created successfully", "success");
+        fetchRooms();
+        closeRoomModal();
+      } else {
+        showToast(res.message || "Failed to create room", "error");
+        console.log(res);
+      }
+    } catch (error) {
+      showToast("Error creating room", "error");
+      console.error("Error creating room:", error);
+    }
+  }
+
+  // Update existing room
+  async function updateRoom(roomId, roomData) {
+    if (!roomId) {
+      showToast("Invalid room ID", "error");
+      return;
+    }
+    try {
+      const res = await Put(`/admin/rooms/update/${roomId}`, roomData);
+      if (res.success) {
+        showToast("Room updated successfully", "success");
+        fetchRooms();
+        closeRoomModal();
+      }
+    } catch (error) {
+      showToast("Error updating room", "error");
+      console.error("Error updating room:", error);
+    }
+  }
+
+  // Delete a room
+  async function deleteRoom() {
+    if (!selectedRoomId) return;
+    try {
+      const res = await Delete(`/admin/rooms/delete/${selectedRoomId}`);
+      if (res.success) {
+        showToast("Room deleted successfully", "success");
+        fetchRooms();
+        closeDeleteRoomModal();
+      } else {
+        showToast(res.message || "Failed to delete room", "error");
+        console.log(res);
+      }
+    } catch (error) {
+      showToast("Error deleting room", "error");
+      console.error("Error deleting room:", error);
+    }
+  }
+
+  /**
+   * Update Room Status
+   * */
+  async function updateRoomStatus(roomId, isActive) {
+    try {
+      const res = await Patch(`/admin/rooms/status/${roomId}`, {
+        status: isActive ? "active" : "inactive",
+      });
+      if (res.success) {
+        showToast(
+          `Room ${isActive ? "activated" : "deactivated"} successfully`,
+          "success"
+        );
+        fetchRooms();
+      } else {
+        showToast(res.message || "Failed to update room status", "error");
+        console.log(res);
+      }
+    } catch (error) {
+      showToast("Error updating room status", "error");
+      console.error("Error updating room status:", error);
+    }
+  }
+
+  // ===== UI OPERATIONS =====
+  /**
+   * Populate branch dropdowns (filter and form)
+   */
+  function populateBranchDropdowns() {
+    // Clear existing options except the first one (All Branches)
+    while (branchFilter.options.length > 1) {
+      branchFilter.remove(1);
+    }
+
+    // Clear all options in room form dropdown
+    while (roomBranchSelect.options.length > 0) {
+      roomBranchSelect.remove(0);
+    }
+
+    // Add active branches to both dropdowns
+    const activeBranches = branches.filter(
+      (branch) => branch.status === "active"
+    );
+
+    activeBranches.forEach((branch) => {
+      // Add to filter dropdown
+      const filterOption = new Option(branch.branch_name, branch.id);
+      branchFilter.add(filterOption);
+
+      // Add to room form dropdown
+      const formOption = new Option(branch.branch_name, branch.id);
+      roomBranchSelect.add(formOption);
+    });
+  }
+  /**
+   * Apply branch filter to rooms
+   */
+  function applyBranchFilter() {
+    const selectedBranchId = branchFilter.value;
+
+    if (selectedBranchId === "all") {
+      filteredRooms = [...rooms];
+    } else {
+      filteredRooms = rooms.filter(
+        (room) => room.branch_id == selectedBranchId
+      );
+    }
+
+    renderRooms();
+  }
+  /**
+   * Render rooms in the table
+   */
+  function renderRooms() {
+    roomTableBody.innerHTML = "";
+    if (filteredRooms.length === 0) {
+      roomTableBody.classList.add("hidden");
+      emptyRoomState.classList.remove("hidden");
+      return;
+    }
+    roomTableBody.classList.remove("hidden");
+    emptyRoomState.classList.add("hidden");
+
+    filteredRooms.forEach((room) => {
+      const row = document.createElement("tr");
+      row.className = "hover:bg-gray-50";
+      const branch = branches.find((b) => b.id == room.branch_id);
+      const branchName = branch ? branch.branch_name : "Unknown";
+      // Format the status badge
+      const statusBadge =
+        room.status === "active"
+          ? '<span class="px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs">Active</span>'
+          : '<span class="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs">Inactive</span>';
+
+      row.innerHTML = `
+      <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${escapeHTML(
+        room.id
+      )}</td>
+      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${escapeHTML(
+        room.room_name
+      )}</td>
+      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${escapeHTML(
+        branchName
+      )}</td>
+      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${escapeHTML(
+        String(room.capacity)
+      )}</td>
+      <td class="px-6 py-4 whitespace-nowrap text-left">${statusBadge}</td>
+      <td class="px-6 py-4 whitespace-nowrap text-center select-none">
+        <button class="edit-room-btn text-blue-600 hover:text-blue-800 mx-1" data-id="${
+          room.id
+        }">
+          <i class="fas fa-edit text-lg"></i>
+        </button>
+        <button class="status-room-btn text-${
+          room.status === "active" ? "green" : "gray"
+        }-600 hover:text-${
+        room.status === "active" ? "green" : "gray"
+      }-800 mx-1" data-id="${room.id}">
+          <i class="fas fa-${
+            room.status === "active" ? "toggle-on" : "toggle-off"
+          } text-lg"></i>
+        </button>
+        <button class="delete-room-btn text-red-600 hover:text-red-800 mx-1" data-id="${
+          room.id
+        }">
+          <i class="fas fa-trash-alt text-lg"></i>
+        </button>
+      </td>
+    `;
+
+      roomTableBody.appendChild(row);
+    });
+    addRoomActionListeners();
+  }
+
+  /**
+   * Add event listeners for room actions
+   */
+
+  function addRoomActionListeners() {
+    // Edit room buttons
+    document.querySelectorAll(".edit-room-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const roomId = btn.dataset.id;
+        editRoomModal(roomId);
+      });
+    });
+
+    // Delete room buttons
+    document.querySelectorAll(".delete-room-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const roomId = btn.dataset.id;
+        openDeleteRoomModal(roomId);
+      });
+    });
+
+    // Status toggle buttons
+    document.querySelectorAll(".status-room-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const roomId = btn.dataset.id;
+        openRoomStatusChangeModal(roomId);
+      });
+    });
+  }
+
+  // ===== MODAL FUNCTIONALITY =====
+  /**
+   * Open room modal in "add" mode
+   * @param {number} roomId - The ID of the room to edit
+   */
+  function openAddRoomModal() {
+    selectedRoomId = null;
+    roomForm.reset();
+    roomModalTitle.innerHTML = '<i class="fas fa-plus mr-2"></i> Add Room';
+    roomModal.classList.remove("hidden");
+  }
+
+  /**
+   * Open room modal in "edit" mode
+   * @param {number} roomId - The ID of the room to edit
+   */
+
+  function editRoomModal(roomId) {
+    const room = rooms.find((r) => r.id == roomId);
+    if (!room) return;
+    selectedRoomId = roomId;
+    document.getElementById("room-id").value = room.id;
+    document.getElementById("room-name").value = room.room_name;
+    document.getElementById("room-capacity").value = room.capacity;
+    document.getElementById("room-branch").value = room.branch_id;
+    roomModalTitle.innerHTML = '<i class="fas fa-edit mr-2"></i> Edit Room';
+    roomModal.classList.remove("hidden");
+  }
+
+  /**
+   * Close room modal
+   */
+  function closeRoomModal() {
+    roomModal.classList.add("hidden");
+    roomForm.reset();
+  }
+
+  function openDeleteRoomModal(roomId) {
+    selectedRoomId = roomId;
+    deleteRoomModal.classList.remove("hidden");
+  }
+
+  /**
+   * close delete room confirmation modal
+   */
+  function closeDeleteRoomModal() {
+    deleteRoomModal.classList.add("hidden");
+    selectedRoomId = null;
+  }
+
+  /**
+   * open room status change confirmation modal
+   */
+  function openRoomStatusChangeModal(roomId) {
+    selectedRoomId = roomId;
+    roomStatusModal.classList.remove("hidden");
+  }
+
+  /**
+   * Close room status change confirmation modal
+   */
+  function closeRoomStatusChangeModal() {
+    roomStatusModal.classList.add("hidden");
+    selectedRoomId = null;
+  }
+
+  // ===== FORM HANDLING =====
+  /**
+   * Handle room form submission (create or update)
+   */
+  function handleRoomFormSubmit(e) {
+    e.preventDefault();
+
+    const formData = new FormData(roomForm);
+    const roomData = {
+      room_name: formData.get("room_name"),
+      branch_id: parseInt(formData.get("branch_id"), 10),
+      capacity: parseInt(formData.get("capacity"), 10),
+    };
+    if (selectedRoomId) {
+      updateRoom(selectedRoomId, roomData);
+    } else {
+      createRoom(roomData);
+    }
+  }
+
+  // ===== EVENT LISTENERS =====
+  // Room modal events
+  openAddRoomBtn.addEventListener("click", openAddRoomModal);
+  closeRoomModalBtn.addEventListener("click", closeRoomModal);
+  roomForm.addEventListener("submit", handleRoomFormSubmit);
+
+  // Delete modal events
+  cancelRoomDeleteBtn.addEventListener("click", closeDeleteRoomModal);
+  confirmRoomDeleteBtn.addEventListener("click", deleteRoom);
+  // Status modal events
+  cancelRoomStatusChangeBtn.addEventListener(
+    "click",
+    closeRoomStatusChangeModal
+  );
+  confirmRoomStatusChangeBtn.addEventListener("click", () => {
+    const currentRoom = rooms.find((r) => r.id == selectedRoomId);
+    if (currentRoom) {
+      // Toggle the current status
+      const newStatus = currentRoom.status === "active" ? "inactive" : "active";
+      updateRoomStatus(selectedRoomId, newStatus === "active");
+      closeRoomStatusChangeModal();
+    }
+  });
+
+  // Branch filter change event
+  branchFilter.addEventListener("change", applyBranchFilter);
+
+  // Close modals when clicking outside
+  roomModal.addEventListener("click", (e) => {
+    if (e.target === roomModal) {
+      closeRoomModal();
+    }
+  });
+
+  deleteRoomModal.addEventListener("click", (e) => {
+    if (e.target === deleteRoomModal) {
+      closeDeleteRoomModal();
+    }
+  });
+
+  roomStatusModal.addEventListener("click", (e) => {
+    if (e.target === roomStatusModal) {
+      closeRoomStatusChangeModal();
+    }
+  });
+
+  //close modals on ESC key
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!roomModal.classList.contains("hidden")) {
+        closeRoomModal();
+      }
+      if (!deleteRoomModal.classList.contains("hidden")) {
+        closeDeleteRoomModal();
+      }
+      if (!roomStatusModal.classList.contains("hidden")) {
+        closeRoomStatusChangeModal();
+      }
+    }
+  });
+
+  function initializeRoomManagement() {
+    populateBranchDropdowns();
+    fetchRooms();
+  }
 });
