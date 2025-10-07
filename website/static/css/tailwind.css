@@ -24,3 +24,19 @@
     @apply ml-16; /* match collapsed sidebar width */
   }
 }
+
+/* Calendar pointer styles */
+.fc-event,
+.fc-day-grid-event,
+.fc-time-grid-event,
+.fc-daygrid-day,
+.fc-timegrid-slot,
+.fc-daygrid-day-number,
+.fc-col-header-cell,
+.fc-day, 
+.fc-day-top,
+.fc-day-number,
+.fc-daygrid-day-top,
+.fc-timegrid-col-frame {
+  cursor: pointer !important;
+}

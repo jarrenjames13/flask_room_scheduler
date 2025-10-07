@@ -1,5 +1,6 @@
 import { showToast } from "./toast.js";
 import { Post, Get, Put, Delete, Patch } from "./api.js";
+import "./schedule.js";
 let selectedUserId = null;
 let users = [];
 let selectedRoomId = null;
